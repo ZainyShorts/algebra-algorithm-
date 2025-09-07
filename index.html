@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Algebra Equation Solver</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f7f9fc;
+            color: #333;
+        }
+        .container {
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            padding: 25px;
+            margin-bottom: 30px;
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        .input-group {
+            display: flex;
+            margin-bottom: 20px;
+        }
+        input {
+            flex: 1;
+            padding: 12px 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px 0 0 4px;
+            font-size: 16px;
+        }
+        button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 0 4px 4px 0;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.2s;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+        .step {
+            background-color: #f8f9fa;
+            border-left: 4px solid #3498db;
+            padding: 15px;
+            margin-bottom: 15px;
+            border-radius: 0 4px 4px 0;
+        }
+        .step-number {
+            font-weight: bold;
+            color: #3498db;
+            margin-bottom: 8px;
+        }
+        .solution {
+            font-family: monospace;
+            font-size: 16px;
+            background-color: #f1f8ff;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 8px;
+            overflow-x: auto;
+        }
+        .error {
+            color: #e74c3c;
+            padding: 10px;
+            background-color: #fdedec;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        .success {
+            color: #27ae60;
+            font-weight: bold;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Algebra Equation Solver</h1>
+        <div class="input-group">
+            <input type="text" id="equationInput" placeholder="Enter LaTeX equation (e.g., $2x + 2 = 8$)" value="$2x + 2 = 8$">
+            <button id="solveButton">Solve</button>
+        </div>
+        <div id="result"></div>
+    </div>
+
+    <script>
+        document.getElementById('solveButton').addEventListener('click', function() {
+            const latexEquation = document.getElementById('equationInput').value;
+            const resultDiv = document.getElementById('result');
+            
+            try {
+                const steps = solveLatexEquation(latexEquation);
+                displaySteps(steps, resultDiv);
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="error">Error: ${error.message}</div>`;
+            }
+        });
+
+        function solveLatexEquation(latex) {
+            const steps = [];
+            let stepCount = 1;
+            
+            // Convert LaTeX to a standard expression
+            const exprStr = latexToExpression(latex);
+            steps.push({
+                stepNo: stepCount++,
+                description: "Convert LaTeX to standard algebraic expression",
+                solution: exprStr
+            });
+            
+            // Check if it's an equation
+            if (!exprStr.includes('=')) {
+                throw new Error('Not an equation; needs "=" sign.');
+            }
+            
+            // Split into left and right sides
+            const [leftSide, rightSide] = exprStr.split('=').map(side => side.trim());
+            steps.push({
+                stepNo: stepCount++,
+                description: "Identify left and right sides of the equation",
+                solution: `Left side: ${leftSide}, Right side: ${rightSide}`
+            });
+            
+            // Parse both sides to get coefficients and constants
+            const leftParsed = parseExpression(leftSide);
+            const rightParsed = parseExpression(rightSide);
+            
+            // Move all terms to left side
+            const leftCoeffs = leftParsed.coefficients;
+            const rightCoeffs = rightParsed.coefficients;
+            
+            // Combine coefficients (left - right)
+            const combinedCoeffs = {};
+            for (const variable in leftCoeffs) {
+                combinedCoeffs[variable] = leftCoeffs[variable];
+            }
+            for (const variable in rightCoeffs) {
+                combinedCoeffs[variable] = (combinedCoeffs[variable] || 0) - rightCoeffs[variable];
+            }
+            
+            // Combine constants (left - right)
+            const combinedConstant = leftParsed.constant - rightParsed.constant;
+            
+            // Create the combined equation string
+            let combinedEquation = Object.keys(combinedCoeffs)
+                .filter(varName => Math.abs(combinedCoeffs[varName]) > 1e-10)
+                .map(varName => {
+                    const coeff = combinedCoeffs[varName];
+                    return `${coeff >= 0 ? '+' : ''}${formatCoefficient(coeff)}${varName}`;
+                })
+                .join(' ');
+            
+            combinedEquation += ` ${combinedConstant >= 0 ? '+' : ''} ${combinedConstant} = 0`;
+            combinedEquation = combinedEquation.replace(/^\+ /, '').trim();
+            
+            steps.push({
+                stepNo: stepCount++,
+                description: "Move all terms to the left side",
+                solution: combinedEquation
+            });
+            
+            // Simplify the equation
+            const simplified = simplifyEquation(combinedCoeffs, combinedConstant);
+            steps.push({
+                stepNo: stepCount++,
+                description: "Simplify the equation",
+                solution: simplified.equation
+            });
+            
+            // Solve the equation based on its type
+            if (simplified.type === 'linear') {
+                solveLinearEquation(simplified, steps, stepCount);
+            } else if (simplified.type === 'quadratic') {
+                solveQuadraticEquation(simplified, steps, stepCount);
+            } else {
+                throw new Error('Equation type not supported');
+            }
+            
+            return steps;
+        }
+
+        function latexToExpression(latex) {
+            if (!latex) return '';
+            let s = latex.trim();
+
+            // Remove inline/display markers
+            s = s.replace(/^\$+|\\\[|\\\]|\\\(|\\\)|\$+$/g, '');
+
+            // Remove \left and \right
+            s = s.replace(/\\left/g, '').replace(/\\right/g, '');
+
+            // Replace common tokens
+            s = s.replace(/\\cdot/g, '*')
+                 .replace(/\\times/g, '*')
+                 .replace(/\\frac\s*\{([^}]*)\}\s*\{([^}]*)\}/g, '($1)/($2)')
+                 .replace(/\\sqrt\s*\{([^}]*)\}/g, 'sqrt($1)');
+
+            // Remove backslashes
+            s = s.replace(/\\/g, '');
+
+            // Handle ^{...}
+            s = s.replace(/\^\{([^}]*)\}/g, '^($1)');
+
+            // Remove braces
+            s = s.replace(/\{|\}/g, '');
+
+            // Tidy spaces
+            s = s.replace(/\s+/g, '');
+
+            return s;
+        }
+
+        function parseExpression(expr) {
+            const coefficients = {};
+            let constant = 0;
+            
+            // Tokenize the expression
+            const tokens = tokenize(expr);
+            
+            for (const token of tokens) {
+                if (token.includes('x')) {
+                    // It's a variable term
+                    const match = token.match(/^([+-]?[\d.]*)([a-zA-Z]\d*)$/);
+                    if (match) {
+                        const coeffStr = match[1];
+                        const variable = match[2];
+                        
+                        let coefficient = 1;
+                        if (coeffStr === '-') coefficient = -1;
+                        else if (coeffStr === '+' || coeffStr === '') coefficient = 1;
+                        else coefficient = parseFloat(coeffStr);
+                        
+                        coefficients[variable] = (coefficients[variable] || 0) + coefficient;
+                    }
+                } else {
+                    // It's a constant term
+                    constant += parseFloat(token);
+                }
+            }
+            
+            return { coefficients, constant };
+        }
+
+        function tokenize(expr) {
+            const tokens = [];
+            let current = '';
+            let inParentheses = 0;
+            
+            for (let i = 0; i < expr.length; i++) {
+                const char = expr[i];
+                
+                if (char === '(') {
+                    inParentheses++;
+                    current += char;
+                } else if (char === ')') {
+                    inParentheses--;
+                    current += char;
+                } else if (inParentheses === 0 && (char === '+' || char === '-')) {
+                    if (current !== '') {
+                        tokens.push(current);
+                    }
+                    current = char;
+                } else {
+                    current += char;
+                }
+            }
+            
+            if (current !== '') {
+                tokens.push(current);
+            }
+            
+            return tokens;
+        }
+
+        function formatCoefficient(coeff) {
+            if (Math.abs(coeff - 1) < 1e-10) return '';
+            if (Math.abs(coeff + 1) < 1e-10) return '-';
+            return coeff.toString();
+        }
+
+        function simplifyEquation(coefficients, constant) {
+            const variables = Object.keys(coefficients);
+            
+            if (variables.length === 0) {
+                return {
+                    type: 'constant',
+                    equation: `${constant} = 0`,
+                    constant: constant
+                };
+            } else if (variables.length === 1) {
+                const variable = variables[0];
+                const coeff = coefficients[variable];
+                
+                if (variables.some(v => v.includes('^2') || coefficients[v] !== coeff)) {
+                    // It's quadratic
+                    return {
+                        type: 'quadratic',
+                        equation: `${formatCoefficient(coeff)}${variable} ${constant >= 0 ? '+' : ''} ${constant} = 0`,
+                        a: coeff,
+                        b: 0,
+                        c: constant
+                    };
+                } else {
+                    // It's linear
+                    return {
+                        type: 'linear',
+                        equation: `${formatCoefficient(coeff)}${variable} ${constant >= 0 ? '+' : ''} ${constant} = 0`,
+                        coefficient: coeff,
+                        constant: constant
+                    };
+                }
+            } else {
+                // Multiple variables - we'll handle linear equations with one variable for now
+                const linearVars = variables.filter(v => !v.includes('^'));
+                
+                if (linearVars.length === 1) {
+                    const variable = linearVars[0];
+                    const coeff = coefficients[variable];
+                    
+                    return {
+                        type: 'linear',
+                        equation: `${formatCoefficient(coeff)}${variable} ${constant >= 0 ? '+' : ''} ${constant} = 0`,
+                        coefficient: coeff,
+                        constant: constant
+                    };
+                } else {
+                    throw new Error('Equations with multiple variables are not supported');
+                }
+            }
+        }
+
+        function solveLinearEquation(equation, steps, stepCount) {
+            const { coefficient, constant } = equation;
+            let count = stepCount;
+            
+            steps.push({
+                stepNo: count++,
+                description: "Isolate the variable term",
+                solution: `${formatCoefficient(coefficient)}x = ${-constant}`
+            });
+            
+            steps.push({
+                stepNo: count++,
+                description: `Divide both sides by ${coefficient}`,
+                solution: `x = ${-constant}/${coefficient}`
+            });
+            
+            const solution = -constant / coefficient;
+            
+            steps.push({
+                stepNo: count++,
+                description: "Simplify the solution",
+                solution: `x = ${solution}`
+            });
+        }
+
+        function solveQuadraticEquation(equation, steps, stepCount) {
+            const { a, b, c } = equation;
+            let count = stepCount;
+            
+            steps.push({
+                stepNo: count++,
+                description: "Identify coefficients for quadratic formula",
+                solution: `a = ${a}, b = ${b}, c = ${c}`
+            });
+            
+            const discriminant = b * b - 4 * a * c;
+            
+            steps.push({
+                stepNo: count++,
+                description: "Calculate discriminant",
+                solution: `D = b² - 4ac = ${b}² - 4*${a}*${c} = ${discriminant}`
+            });
+            
+            if (discriminant > 0) {
+                const sqrtD = Math.sqrt(discriminant);
+                const solution1 = (-b + sqrtD) / (2 * a);
+                const solution2 = (-b - sqrtD) / (2 * a);
+                
+                steps.push({
+                    stepNo: count++,
+                    description: "Apply quadratic formula (two real solutions)",
+                    solution: `x = [-b ± √(b²-4ac)] / 2a = [${-b} ± ${sqrtD.toFixed(4)}] / ${2*a}`
+                });
+                
+                steps.push({
+                    stepNo: count++,
+                    description: "Calculate solutions",
+                    solution: `x = ${solution1.toFixed(4)} or x = ${solution2.toFixed(4)}`
+                });
+            } else if (Math.abs(discriminant) < 1e-10) {
+                const solution = -b / (2 * a);
+                
+                steps.push({
+                    stepNo: count++,
+                    description: "Apply quadratic formula (one real solution)",
+                    solution: `x = -b / 2a = ${-b} / ${2*a}`
+                });
+                
+                steps.push({
+                    stepNo: count++,
+                    description: "Calculate solution",
+                    solution: `x = ${solution}`
+                });
+            } else {
+                const realPart = -b / (2 * a);
+                const imaginaryPart = Math.sqrt(-discriminant) / (2 * a);
+                
+                steps.push({
+                    stepNo: count++,
+                    description: "Apply quadratic formula (complex solutions)",
+                    solution: `x = [-b ± i√(4ac-b²)] / 2a = [${-b} ± i√${-discriminant}] / ${2*a}`
+                });
+                
+                steps.push({
+                    stepNo: count++,
+                    description: "Calculate solutions",
+                    solution: `x = ${realPart.toFixed(4)} + ${imaginaryPart.toFixed(4)}i or x = ${realPart.toFixed(4)} - ${imaginaryPart.toFixed(4)}i`
+                });
+            }
+        }
+
+        function displaySteps(steps, container) {
+            container.innerHTML = '';
+            
+            steps.forEach(step => {
+                const stepEl = document.createElement('div');
+                stepEl.className = 'step';
+                stepEl.innerHTML = `
+                    <div class="step-number">Step ${step.stepNo}: ${step.description}</div>
+                    <div class="solution">${step.solution}</div>
+                `;
+                container.appendChild(stepEl);
+            });
+            
+            const finalSolution = document.createElement('div');
+            finalSolution.className = 'success';
+            finalSolution.textContent = `Solution: ${steps[steps.length - 1].solution}`;
+            container.appendChild(finalSolution);
+        }
+
+        // Solve the default equation on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('solveButton').click();
+        });
+    </script>
+</body>
+</html>
